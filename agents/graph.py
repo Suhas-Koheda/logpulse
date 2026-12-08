@@ -33,6 +33,7 @@ class PipelineState(TypedDict, total=False):
     target_column: Optional[str]
     force_retrain: bool
     loader: Optional[str]           # agent-chosen loader
+    model_type: str = "auto"        # agent-chosen model (auto -> pick from EDA)
 
     # Profiling (agent inspects file before loading)
     file_profile: Optional[FileProfile]
@@ -193,6 +194,8 @@ def training_node(state: PipelineState) -> PipelineState:
     selection_report = state["selection_report"]
     info = state["dataset_info"]
     force_retrain = state.get("force_retrain", False)
+    model_type = state.get("model_type", "auto")
+    eda_report = state.get("eda_report")
 
     agent = TrainingAgent()
     training_report = agent.run(
@@ -200,6 +203,8 @@ def training_node(state: PipelineState) -> PipelineState:
         selection_report=selection_report,
         dataset_info=info,
         force_retrain=force_retrain,
+        model_type=model_type,
+        eda_report=eda_report,
     )
 
     return {
@@ -269,6 +274,7 @@ def run_full_pipeline(
     force_retrain: bool = False,
     query_row_index: Optional[int] = None,
     loader: Optional[str] = None,
+    model_type: str = "auto",
 ) -> Dict[str, Any]:
     """Run the complete LangGraph pipeline end-to-end."""
     graph = build_pipeline_graph()
@@ -279,6 +285,7 @@ def run_full_pipeline(
         "force_retrain": force_retrain,
         "query_row_index": query_row_index,
         "loader": loader,
+        "model_type": model_type,
         "current_step": "start",
     }
     final_state = graph.invoke(initial_state)  # type: ignore[arg-type]

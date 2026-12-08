@@ -47,6 +47,7 @@ class TrainRequest(BaseModel):
     file_path: str
     target_column: Optional[str] = None
     force_retrain: bool = False
+    model_type: str = "auto"  # auto -> agent picks from EDA; or specific model name
 
 
 class PredictRequest(BaseModel):
@@ -158,6 +159,7 @@ def train(req: TrainRequest):
             target_column=req.target_column,
             force_retrain=req.force_retrain,
             query_row_index=None,
+            model_type=req.model_type,
         )
     except FileNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
@@ -187,6 +189,19 @@ def predict(req: PredictRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
     return result
+
+
+@app.get("/models")
+def list_models():
+    """Catalog of available model types."""
+    from tools.training import SUPERVISED_MODELS, UNSUPERVISED_MODELS, INTERPRETABLE_SUPERVISED
+    return {
+        "supervised": SUPERVISED_MODELS,
+        "unsupervised": UNSUPERVISED_MODELS,
+        "interpretable_supervised": INTERPRETABLE_SUPERVISED,
+        "all": SUPERVISED_MODELS + UNSUPERVISED_MODELS,
+        "auto": "agent picks best model from EDA",
+    }
 
 
 @app.get("/dashboard", response_class=HTMLResponse)

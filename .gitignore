@@ -33,3 +33,6 @@ dist/
 .pytest_cache/
 .coverage
 htmlcov/
+
+scripts/datasets/
+scripts/**/*.parquet

@@ -1,6 +1,10 @@
 """Inference tools — score anomalies with cached model, explain top
-contributing features. Supports interpretable LightGBM (supervised) and
-Isolation Forest (unsupervised)."""
+contributing features. Supports interpretable LightGBM, XGBoost, forests,
+boosting, logistic regression, decision trees, Naive Bayes, KNN (supervised);
+Isolation Forest, One-Class SVM, Local Outlier Factor, Elliptic Envelope,
+PCA reconstruction, KMeans distance, Gaussian Mixture, PyTorch Autoencoder
+(unsupervised).
+"""
 
 from __future__ import annotations
 
@@ -11,6 +15,8 @@ import joblib
 import numpy as np
 import pandas as pd
 from sklearn.preprocessing import LabelEncoder
+
+from tools.training import _raw_anomaly_score, UNSUPERVISED_MODEL_TYPES
 
 
 class InferenceTools:
@@ -28,20 +34,21 @@ class InferenceTools:
     @staticmethod
     def _anomaly_proba(model: Any, X: pd.DataFrame) -> np.ndarray:
         """Return per-row anomaly probability in [0, 1]."""
-        model_name = type(model).__name__
+        name = type(model).__name__
+        X_np = X.to_numpy(dtype=float) if hasattr(X, "to_numpy") else np.asarray(X, dtype=float)
 
-        if model_name == "IsolationForest":
-            raw = -model.score_samples(X)  # higher = more anomalous
-            # normalize to [0,1] for display
-            lo, hi = float(raw.min()), float(raw.max())
+        if name in UNSUPERVISED_MODEL_TYPES:
+            raw = _raw_anomaly_score(model, X_np if name != "IsolationForest" else X)
+            lo, hi = float(np.min(raw)), float(np.max(raw))
             proba = (raw - lo) / (hi - lo + 1e-12)
             return proba
 
         if hasattr(model, "predict_proba"):
             n_classes = getattr(model, "n_classes_", 2)
+            proba_arr = model.predict_proba(X)
             if n_classes == 2:
-                return model.predict_proba(X)[:, 1]
-            return model.predict_proba(X).max(axis=1)
+                return proba_arr[:, 1]
+            return proba_arr.max(axis=1)
 
         return model.predict(X).astype(float)
 
@@ -84,6 +91,11 @@ class InferenceTools:
             importance = model.feature_importances_
             total = importance.sum() if importance.sum() > 0 else 1
             weights = importance / total
+        elif hasattr(model, "coef_"):
+            coef = np.abs(model.coef_)
+            vals = coef.sum(axis=0) if coef.ndim == 2 else coef
+            total = vals.sum() if vals.sum() > 0 else 1
+            weights = vals / total
         else:
             weights = np.ones(len(feature_names)) / max(len(feature_names), 1)
 

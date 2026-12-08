@@ -37,8 +37,10 @@ class TrainingAgent:
         selection_report: Dict[str, Any],
         dataset_info: "DatasetInfo",
         force_retrain: bool = False,
+        model_type: str = "auto",
+        eda_report: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
-        """Train if not already cached. Cache key = file hash + features + target."""
+        """Train if not already cached. Cache key = file hash + features + target + model."""
         target = selection_report.get("target_column")
         features = selection_report["selected_features"]
         source = dataset_info.source
@@ -58,11 +60,17 @@ class TrainingAgent:
             cached["model_path"] = str(model_path)
             return cached
 
-        # Dispatch model type
+        # Dispatch model type — agent picks model_type="auto" to select from EDA
         if mode == "unsupervised" or not target:
-            report = TrainingTools.train_isolation_forest(df, feature_names=features)
+            report = TrainingTools.train_unsupervised(
+                df, feature_names=features, model_type=model_type,
+                eda_report=eda_report, model_name=f"m_{fingerprint}",
+            )
         else:
-            report = TrainingTools.train_lightgbm(df, target=target, feature_names=features)
+            report = TrainingTools.train_model(
+                df, target=target, feature_names=features, model_type=model_type,
+                eda_report=eda_report, model_name=f"m_{fingerprint}",
+            )
 
         # But TrainingTools saved model under a default name; rename to fingerprint
         default_saved = report.get("model_path")
@@ -72,6 +80,7 @@ class TrainingAgent:
 
         cache_entry = {
             **report,
+            "model_path": str(model_path),   # canonical fingerprinted model file
             "cache_hit": False,
             "fingerprint": fingerprint,
             "dataset": dataset_info.name,

@@ -5,31 +5,37 @@ pydantic==2.5.3
 python-multipart==0.0.6
 
 # LangGraph & LangChain
-langgraph==0.0.44
-langchain==0.1.0
-langchain-community==0.0.1
+langgraph>=0.0.44
+langchain>=0.1.0
+langchain-community>=0.0.1
 
 # Data processing
-pandas==2.1.4
-numpy==1.26.4
-pyarrow==15.0.2
+pandas>=2.1.4
+numpy>=1.26.4
+pyarrow>=15.0.2
 
-# ML
-scikit-learn==1.3.2
-lightgbm==4.3.0
-torch==2.1.0
+# ML — supervised
+scikit-learn>=1.3.2
+lightgbm>=4.3.0
+xgboost>=2.0.0
 
-# Visualization / dashboard
-plotly==5.17.0
-jinja2==3.1.2
+# ML — unsupervised / anomaly + DL
+torch>=2.1.0   # PyTorch Autoencoder
 
 # Utilities
+joblib>=1.3.2
 python-dotenv==1.0.0
 pyyaml==6.0.1
-joblib==1.3.2
 requests==2.31.0
+
+# LLM agent (OpenRouter) — optional; deterministic fallback if no API key
+# OPENROUTER_API_KEY=sk-or-...
 
 # Testing
 pytest==7.4.3
 pytest-asyncio==0.21.1
 httpx==0.25.0
+
+# Optional remote access tunnel (binary, not pip):
+# cloudflared  → https://github.com/cloudflare/cloudflared
+# cloudflared tunnel --url http://127.0.0.1:8000
