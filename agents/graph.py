@@ -17,6 +17,7 @@ from langgraph.graph import StateGraph, END
 from data_ingestion.loader import DataIngestion, DatasetInfo, FileProfiler, DynamicLoader
 from tools.ingestion import FileProfile
 from agents.eda_agent import EDAAgent
+from agents.tool_agent import run_eda_tool_agent, list_langchain_tools
 from agents.feature_selection_agent import FeatureSelectionAgent
 from agents.training_agent import TrainingAgent
 from agents.inference_agent import InferenceAgent
@@ -41,6 +42,9 @@ class PipelineState(TypedDict, total=False):
     # Dataset metadata (row-free)
     dataset_info: Optional[DatasetInfo]
     df: Any  # pandas DataFrame (server-side only)
+
+    # Tool-agent (LangChain ReAct over classified tools)
+    tool_agent_findings: Optional[Dict[str, Any]]
 
     # EDA
     eda_report: Optional[Dict[str, Any]]
@@ -142,6 +146,27 @@ def ingest_node(state: PipelineState) -> PipelineState:
     }
 
 
+
+def tool_agent_node(state: PipelineState) -> PipelineState:
+    """LangChain tool agent: run classified tools to explore dataset (metadata only)."""
+    df = state["df"]
+    info = state["dataset_info"]
+
+    findings = run_eda_tool_agent(
+        df=df,
+        info=info,
+        query="Explore dataset for anomaly detection. Which columns are useful "
+              "features vs identifiers/noise? High-missing or high-cardinality? "
+              "Numeric vs categorical? Correlations? Suggested target column?",
+    )
+
+    return {
+        **state,
+        "tool_agent_findings": findings,
+        "current_step": "tool_agent_complete",
+    }
+
+
 def eda_node(state: PipelineState) -> PipelineState:
     """EDA node: run EDA tool + LLM reasoning over column names only."""
     df = state["df"]
@@ -157,6 +182,9 @@ def eda_node(state: PipelineState) -> PipelineState:
         task="identify which columns are likely useful features vs identifiers/noise for anomaly detection",
     )
     eda_report["llm_reasoning"] = llm_reasoning
+    if state.get("tool_agent_findings"):
+        eda_report["tool_agent_findings"] = state["tool_agent_findings"]
+        eda_report["langchain_tools_available"] = state["tool_agent_findings"].get("tools_available", [])
 
     return {
         **state,
@@ -248,6 +276,7 @@ def build_pipeline_graph() -> StateGraph:
 
     builder.add_node("profile", profile_node)
     builder.add_node("ingest", ingest_node)
+    builder.add_node("tool_agent", tool_agent_node)
     builder.add_node("eda", eda_node)
     builder.add_node("feature_selection", feature_selection_node)
     builder.add_node("training", training_node)
@@ -255,7 +284,8 @@ def build_pipeline_graph() -> StateGraph:
 
     builder.set_entry_point("profile")
     builder.add_edge("profile", "ingest")
-    builder.add_edge("ingest", "eda")
+    builder.add_edge("ingest", "tool_agent")
+    builder.add_edge("tool_agent", "eda")
     builder.add_edge("eda", "feature_selection")
     builder.add_edge("feature_selection", "training")
     builder.add_edge("training", "inference")
