@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LogPulse — Log Anomaly Detection Dashboard</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f172a; color: #e2e8f0; padding: 24px; }
+  .container { max-width: 1200px; margin: 0 auto; }
+  header { display: flex; align-items: center; gap: 12px; margin-bottom: 24px; padding-bottom: 16px; border-bottom: 1px solid #334155; }
+  .logo { font-size: 1.5rem; font-weight: 800; letter-spacing: -0.5px; background: linear-gradient(90deg, #38bdf8, #818cf8); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+  .badge { font-size: 0.75rem; padding: 2px 8px; border-radius: 4px; background: #1e293b; border: 1px solid #334155; margin-left: auto; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-bottom: 24px; }
+  .card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 16px; }
+  .card h2 { font-size: 0.9rem; text-transform: uppercase; letter-spacing: 0.05em; color: #94a3b8; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; }
+  .btn { background: #3b82f6; color: #fff; border: none; padding: 8px 14px; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 0.9rem; }
+  .btn:hover { background: #2563eb; }
+  .btn.secondary { background: #475569; }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .stat { font-size: 1.25rem; font-weight: 700; margin: 4px 0; }
+  .stat small { font-size: 0.75rem; color: #94a3b8; font-weight: 400; }
+  .label-badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 0.75rem; font-weight: 700; margin-right: 6px; }
+  .anomaly { background: #7f1d1d; color: #fecaca; }
+  .normal { background: #14532d; color: #bbf7d0; }
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.85rem; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #334155; }
+  th { color: #94a3b8; font-size: 0.75rem; text-transform: uppercase; }
+  .row-anomaly { background: rgba(248, 113, 113, 0.15); }
+  .muted { color: #94a3b8; font-size: 0.85rem; }
+  .spinner { display: inline-block; width: 14px; height: 14px; border: 2px solid #334155; border-top-color: #38bdf8; border-radius: 50%; animation: spin 0.8s linear infinite; vertical-align: middle; margin-right: 6px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .section-title { font-size: 1rem; font-weight: 700; margin: 20px 0 10px; color: #cbd5e1; }
+  .feature-row { display: flex; gap: 8px; margin: 4px 0; }
+  .feature-chip { background: #334155; padding: 4px 10px; border-radius: 4px; font-size: 0.85rem; }
+  .feature-chip strong { color: #38bdf8; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div class="logo">LogPulse</div>
+    <div class="badge" id="status-badge">Idle</div>
+  </header>
+
+  <div class="grid">
+    <div class="card">
+      <h2>1 · Ingest Dataset <button class="btn secondary" onclick="loadDatasets()">Refresh</button></h2>
+      <div class="muted" id="ingest-hint">Provide dataset source + file path</div>
+      <div style="margin-top:12px;">
+        <label style="display:block; font-size:0.85rem; color:#94a3b8; margin-bottom:4px;">Source</label>
+        <select id="ds-source" style="width:100%; padding:8px; background:#0f172a; border:1px solid #334155; border-radius:6px; color:#e2e8f0;">
+          <option value="hdfs_v1">HDFS v1</option>
+          <option value="bgl">BGL</option>
+          <option value="openstack">OpenStack</option>
+        </select>
+      </div>
+      <div style="margin-top:10px;">
+        <label style="display:block; font-size:0.85rem; color:#94a3b8; margin-bottom:4px;">File Path</label>
+        <input type="text" id="ds-path" placeholder="/path/to/logfile.log" style="width:100%; padding:8px; background:#0f172a; border:1px solid #334155; border-radius:6px; color:#e2e8f0;">
+      </div>
+      <div style="margin-top:10px;">
+        <label style="display:block; font-size:0.85rem; color:#94a3b8; margin-bottom:4px;">Target Column (optional)</label>
+        <input type="text" id="ds-target" placeholder="label / anomaly" style="width:100%; padding:8px; background:#0f172a; border:1px solid #334155; border-radius:6px; color:#e2e8f0;">
+      </div>
+      <button class="btn" style="width:100%; margin-top:12px;" onclick="runIngest()">Ingest & Run Pipeline</button>
+    </div>
+
+    <div class="card">
+      <h2>2 · Dataset Profile <span id="profile-status" class="label-badge normal">No data</span></h2>
+      <div id="profile-panel" class="hidden">
+        <div class="stat"><span id="prof-rows">0</span> <small>rows</small></div>
+        <div class="stat"><span id="prof-cols">0</span> <small>columns</small></div>
+        <div class="stat"><span id="prof-loader">—</span> <small>loader used</small></div>
+        <h3 style="font-size:0.85rem; color:#94a3b8; margin-top:14px; margin-bottom:6px;">Columns</h3>
+        <div id="prof-cols-list" class="muted" style="font-size:0.8rem;"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section-title">EDA Report (column names + statistics only — raw rows never leave the server)</div>
+  <div class="card hidden" id="eda-card">
+    <h2>EDA</h2>
+    <div id="eda-content" class="muted">Run the pipeline to see EDA.</div>
+  </div>
+
+  <div class="section-title">Feature Selection</div>
+  <div class="card hidden" id="fs-card">
+    <h2>Selected Features</h2>
+    <div id="fs-content" class="muted"></div>
+    <div id="fs-features" class="feature-row"></div>
+  </div>
+
+  <div class="section-title">Model Training (interpretable LightGBM, cached by file hash)</div>
+  <div class="card hidden" id="train-card">
+    <h2>Training Results</h2>
+    <div id="train-content" class="muted"></div>
+    <div class="stat"><span id="train-auc">—</span> <small>ROC-AUC</small></div>
+    <div class="stat"><span id="train-f1">—</span> <small>F1 Macro</small></div>
+    <div class="stat"><span id="train-acc">—</span> <small>Accuracy</small></div>
+    <span id="train-cache" class="muted" style="font-size:0.8rem;"></span>
+  </div>
+
+  <div class="section-title">Anomaly Detection + Explanation</div>
+  <div class="card hidden" id="infer-card">
+    <h2>Inference Results</h2>
+    <div style="margin-bottom:10px;">
+      <label style="display:block; font-size:0.85rem; color:#94a3b8; margin-bottom:4px;">Row index to explain (optional)</label>
+      <input type="number" id="infer-row" placeholder="e.g. 42" style="width:140px; padding:6px; background:#0f172a; border:1px solid #334155; border-radius:6px; color:#e2e8f0;">
+      <button class="btn secondary" style="margin-left:8px; padding:6px 10px;" onclick="runPredict()">Explain Row</button>
+    </div>
+    <div id="infer-summary" class="muted"></div>
+    <div id="infer-explanation" style="margin-top:12px;"></div>
+    <table id="infer-table" style="margin-top:10px;">
+      <thead><tr><th>Index</th><th>Anomaly Score</th><th>Verdict</th></tr></thead>
+      <tbody id="infer-tbody"></tbody>
+    </table>
+  </div>
+
+  <div class="muted" id="error-msg" style="margin-top:16px; color:#f87171;"></div>
+</div>
+
+<script>
+const API = window.location.origin;
+
+async function loadDatasets() {
+  try {
+    const r = await fetch(`${API}/datasets`);
+    const d = await r.json();
+    document.getElementById('ingest-hint').textContent = `Available: ${d.available.join(', ') || 'none yet'}`;
+  } catch (e) {
+    document.getElementById('ingest-hint').textContent = 'Could not reach API';
+  }
+}
+
+async function runIngest() {
+  const source = document.getElementById('ds-source').value;
+  const filePath = document.getElementById('ds-path').value.trim();
+  const target = document.getElementById('ds-target').value.trim() || undefined;
+
+  if (!filePath) { alert('Enter a file path'); return; }
+
+  setStatus('running');
+  document.getElementById('error-msg').textContent = '';
+
+  try {
+    const r = await fetch(`${API}/ingest`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ source, file_path: filePath, target_column: target }),
+    });
+    if (!r.ok) throw new Error(await r.text());
+    const d = await r.json();
+
+    // Show profile
+    const p = document.getElementById('profile-panel');
+    p.classList.remove('hidden');
+    document.getElementById('prof-rows').textContent = d.row_count;
+    document.getElementById('prof-cols').textContent = d.columns.length;
+    document.getElementById('prof-loader').textContent = d.loader_used;
+    document.getElementById('prof-cols-list').textContent = d.columns.slice(0, 20).join(', ') + (d.columns.length > 20 ? ' …' : '');
+    document.getElementById('profile-status').textContent = 'Ingested';
+    document.getElementById('profile-status').className = 'label-badge normal';
+
+    // Now run full pipeline (EDA + training + inference)
+    await runFullPipeline(source, filePath, target);
+  } catch (e) {
+    document.getElementById('error-msg').textContent = 'Error: ' + e;
+    setStatus('idle');
+  }
+}
+
+async function runFullPipeline(source, filePath, target) {
+  try {
+    const r = await fetch(`${API}/train`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ source, file_path: filePath, target_column: target, force_retrain: false }),
+    });
+    if (!r.ok) throw new Error(await r.text());
+    const d = await r.json();
+
+    renderEDA(d.eda);
+    renderFS(d.feature_selection);
+    renderTrain(d.training);
+    renderInference(d.inference);
+    setStatus('idle');
+  } catch (e) {
+    document.getElementById('error-msg').textContent = 'Pipeline error: ' + e;
+    setStatus('idle');
+  }
+}
+
+async function runPredict() {
+  const source = document.getElementById('ds-source').value;
+  const filePath = document.getElementById('ds-path').value.trim();
+  const target = document.getElementById('ds-target').value.trim() || undefined;
+  const row = document.getElementById('infer-row').value.trim();
+  const rowIndex = row ? parseInt(row, 10) : undefined;
+
+  try {
+    const r = await fetch(`${API}/predict`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ source, file_path: filePath, target_column: target, row_index: rowIndex }),
+    });
+    if (!r.ok) throw new Error(await r.text());
+    const d = await r.json();
+    renderInference(d.inference);
+  } catch (e) {
+    document.getElementById('error-msg').textContent = 'Predict error: ' + e;
+  }
+}
+
+function renderEDA(eda) {
+  const card = document.getElementById('eda-card');
+  if (!eda) { card.classList.add('hidden'); return; }
+  card.classList.remove('hidden');
+  const c = document.getElementById('eda-content');
+  const numeric = eda.numeric_columns?.join(', ') || '—';
+  const categorical = eda.categorical_columns?.join(', ') || '—';
+  const drops = eda.recommended_drop?.join(', ') || '—';
+  c.innerHTML = `
+    <div class="stat"><span>${eda.n_rows}</span> <small>rows</small></div>
+    <div class="stat"><span>${eda.columns?.length || 0}</span> <small>columns</small></div>
+    <p class="muted" style="margin-top:10px;"><strong>Numeric:</strong> ${numeric}</p>
+    <p class="muted"><strong>Categorical:</strong> ${categorical}</p>
+    <p class="muted"><strong>Recommended drop:</strong> ${drops}</p>
+    ${eda.llm_reasoning ? `<p class="muted" style="margin-top:10px;"><strong>Agent reasoning:</strong> ${JSON.stringify(eda.llm_reasoning).slice(0, 300)}</p>` : ''}
+  `;
+}
+
+function renderFS(fs) {
+  const card = document.getElementById('fs-card');
+  if (!fs) { card.classList.add('hidden'); return; }
+  card.classList.remove('hidden');
+  const feats = fs.selected_features || [];
+  document.getElementById('fs-content').innerHTML = `
+    <div class="stat"><span>${fs.n_selected}</span> <small>selected / ${fs.initial_features} initial</small></div>
+    <p class="muted"><strong>Method:</strong> ${fs.univariate?.method || 'auto'}</p>
+  `;
+  const container = document.getElementById('fs-features');
+  container.innerHTML = feats.map(f => `<span class="feature-chip"><strong>✓</strong> ${f}</span>`).join('') || '<span class="muted">none</span>';
+}
+
+function renderTrain(train) {
+  const card = document.getElementById('train-card');
+  if (!train) { card.classList.add('hidden'); return; }
+  card.classList.remove('hidden');
+  document.getElementById('train-content').innerHTML = `
+    <p class="muted"><strong>Model:</strong> LightGBM (interpretable)</p>
+    <p class="muted"><strong>Features:</strong> ${(train.features || []).join(', ')}</p>
+    <p class="muted"><strong>Train rows:</strong> ${train.n_train || 0} &nbsp;|&nbsp; <strong>Test rows:</strong> ${train.n_test || 0}</p>
+    ${train.cache_hit ? '<p class="muted" style="color:#818cf8;">✓ Cache hit — model reused (dataset unchanged)</p>' : ''}
+  `;
+  document.getElementById('train-auc').textContent = train.roc_auc ?? '—';
+  document.getElementById('train-f1').textContent = train.f1_macro ?? '—';
+  document.getElementById('train-acc').textContent = train.accuracy ?? '—';
+  document.getElementById('train-cache').textContent = train.cache_hit ? '(cached)' : '(trained fresh)';
+}
+
+function renderInference(inf) {
+  const card = document.getElementById('infer-card');
+  if (!inf) { card.classList.add('hidden'); return; }
+  card.classList.remove('hidden');
+
+  const nAnom = inf.n_anomalies || 0;
+  const nRows = inf.n_rows || 0;
+  document.getElementById('infer-summary').innerHTML = `
+    <div class="stat"><span>${nAnom}</span> <small>anomalies / ${nRows} rows</small></div>
+    <p class="muted"><strong>Threshold:</strong> ${inf.threshold || 0.5}</p>
+  `;
+
+  const tbody = document.getElementById('infer-tbody');
+  tbody.innerHTML = '';
+  const scores = inf.anomaly_scores || [];
+  const indices = inf.anomaly_indices || [];
+  const anomalySet = new Set(indices);
+  const showN = Math.min(scores.length, 20);
+  for (let i = 0; i < showN; i++) {
+    const isAnom = anomalySet.has(i);
+    const tr = document.createElement('tr');
+    if (isAnom) tr.className = 'row-anomaly';
+    tr.innerHTML = `
+      <td>${i}</td>
+      <td>${(scores[i] || 0).toFixed(4)}</td>
+      <td><span class="label-badge ${isAnom ? 'anomaly' : 'normal'}">${isAnom ? 'ANOMALY' : 'normal'}</span></td>
+    `;
+    tbody.appendChild(tr);
+  }
+
+  // Explanation
+  const expBox = document.getElementById('infer-explanation');
+  if (inf.explanation) {
+    const e = inf.explanation;
+    const chips = (e.top_contributing_features || []).map(f =>
+      `<span class="feature-chip"><strong>${f.feature}</strong> ${f.importance}</span>`
+    ).join('');
+    expBox.innerHTML = `
+      <h3 style="font-size:0.85rem; color:#94a3b8; margin-bottom:6px;">Why row ${e.row_index} is anomalous (prob: ${e.anomaly_probability})</h3>
+      <div class="feature-row">${chips}</div>
+    `;
+  } else {
+    expBox.innerHTML = '<p class="muted">Enter a row index above to see feature contributions.</p>';
+  }
+}
+
+function setStatus(s) {
+  const b = document.getElementById('status-badge');
+  b.textContent = s === 'running' ? 'Running…' : 'Idle';
+  b.className = s === 'running' ? 'label-badge anomaly' : 'label-badge normal';
+}
+
+// Init
+loadDatasets();
+</script>
+</body>
+</html>
