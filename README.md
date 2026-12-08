@@ -91,11 +91,23 @@ profile → ingest → eda → feature_selection → training → inference
    - **Both** auto-select + per-source `include` / `exclude` override config
 
 4. **Training agent** (`agents/training_agent.py`, `tools/training`)
-   - **Agent picks model type from EDA / mode:**
-     - `lightgbm` — interpretable gradient-boosted classifier
-       (feature importance, SHAP-style contributions) when labels exist
-     - `isolation_forest` — unsupervised anomaly detection when no target
-   - Evaluation: accuracy, F1-macro, ROC-AUC (when supervised)
+   - **Agent picks model type from EDA / data shape.** `model_type="auto"`
+     or pick any model explicitly.
+
+   **Supervised** (labels present):
+   `lightgbm`, `xgboost`, `random_forest`, `extra_trees`,
+   `gradient_boosting`, `hist_gradient_boosting`, `logistic_regression`,
+   `decision_tree`, `gaussian_nb`, `knn`
+
+   **Unsupervised** (no labels):
+   `isolation_forest`, `one_class_svm`, `local_outlier_factor`,
+   `elliptic_envelope`, `pca_reconstruction`, `kmeans_distance`,
+   `gaussian_mixture`, `torch_autoencoder` (PyTorch)
+
+   - **Interpretable-first**; **LightGBM preferred** when available.
+   - Feature importance for `feature_importances_` / `coef_` models;
+     top contributing features returned per flagged row.
+   - Evaluation (supervised): accuracy, F1-macro, ROC-AUC.
 
 5. **Inference agent** (`agents/inference_agent.py`, `tools/inference`)
    - Retrieves cached model, scores anomalies, returns
@@ -106,6 +118,7 @@ profile → ingest → eda → feature_selection → training → inference
   dataset reuses cached EDA + trained model; a changed file re-triggers
   EDA + retraining.
 - Cache keys include file hash + source + target + selected features.
+- `model_type` choice does not invalidate the cache.
 - Models persisted in `models/`; training cache in `.cache/`.
 
 ---
