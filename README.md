@@ -1,6 +1,6 @@
 # LogPulse
 
-![LogPulse Architecture](logpulse_architecture.png)
+![LogPulse Architecture](logpulse_architecture_simple.png)
 
 
 **FastAPI + LangGraph multi-agent pipeline for log anomaly detection.**
