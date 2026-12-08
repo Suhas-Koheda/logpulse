@@ -1,5 +1,8 @@
 # LogPulse
 
+![LogPulse Architecture](logpulse_architecture.png)
+
+
 **FastAPI + LangGraph multi-agent pipeline for log anomaly detection.**
 
 LogPulse ingests log datasets (HDFS v1, BGL, OpenStack, or any custom
